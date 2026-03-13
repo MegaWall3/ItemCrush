@@ -1,0 +1,113 @@
+buildscript {
+    repositories {
+        maven { url = "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/" }
+        mavenCentral()
+        maven { url = "https://maven.minecraftforge.net/" }
+        maven { url = "https://oss.sonatype.org/content/repositories/snapshots/" }
+    }
+    dependencies {
+        classpath 'net.minecraftforge.gradle:ForgeGradle:1.0.1'
+    }
+}
+
+repositories {
+    maven { url = "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/" }
+    mavenCentral()
+    maven { url = "https://libraries.minecraft.net/" }
+    maven { url = "https://maven.minecraftforge.net/" }
+}
+
+apply plugin: 'forge'
+
+configurations.all {
+    resolutionStrategy {
+        eachDependency { DependencyResolveDetails details ->
+            if (details.requested.group == 'net.sourceforge.argo' && details.requested.name == 'argo') {
+                details.useTarget 'argo:argo:2.25_fixed'
+            }
+        }
+    }
+}
+
+task downloadArgo {
+    def argoFile = file("${gradle.gradleUserHomeDir}/caches/modules-2/files-2.1/argo/argo/2.25_fixed/argo-2.25_fixed.jar")
+    outputs.file argoFile
+    doLast {
+        if (!argoFile.exists()) {
+            argoFile.parentFile.mkdirs()
+            new URL("https://libraries.minecraft.net/argo/argo/2.25_fixed/argo-2.25_fixed.jar").withInputStream { i ->
+                argoFile.withOutputStream { it << i }
+            }
+        }
+    }
+}
+
+tasks.compileJava.dependsOn downloadArgo
+
+tasks.withType(JavaCompile) {
+    options.encoding = 'UTF-8'
+    sourceCompatibility = '1.7'
+    targetCompatibility = '1.7'
+}
+
+version = "${mc_version}-${mod_version}"
+group = "megawall3.itemcrush"
+archivesBaseName = "ItemCrush"
+
+minecraft {
+    version = "1.6.4-9.11.1.964"
+    
+    // 自动替换 Java 代码中的 @VERSION@
+    replace "@VERSION@", project.version
+}
+
+task downloadMinecraft {
+    def mcVersion = "1.6.4"
+    def clientFile = file("${gradle.gradleUserHomeDir}/caches/minecraft/net/minecraft/minecraft/${mcVersion}/minecraft-${mcVersion}.jar")
+    def serverFile = file("${gradle.gradleUserHomeDir}/caches/minecraft/net/minecraft/minecraft_server/${mcVersion}/minecraft_server-${mcVersion}.jar")
+    outputs.files clientFile, serverFile
+    doLast {
+        if (!clientFile.exists()) {
+            clientFile.parentFile.mkdirs()
+            new URL("https://launcher.mojang.com/v1/objects/1703704407101cf72bd88e68579e3696ce733ecd/client.jar").withInputStream { i ->
+                clientFile.withOutputStream { it << i }
+            }
+        }
+        if (!serverFile.exists()) {
+            serverFile.parentFile.mkdirs()
+            new URL("https://launcher.mojang.com/v1/objects/050f93c1f3fe9e2052398f7bd6aca10c63d64a87/server.jar").withInputStream { i ->
+                serverFile.withOutputStream { it << i }
+            }
+        }
+    }
+}
+
+tasks.downloadClient.dependsOn downloadMinecraft
+tasks.downloadClient.onlyIf { false }
+tasks.downloadServer.dependsOn downloadMinecraft
+tasks.downloadServer.onlyIf { false }
+
+processResources {
+    // 替换 mcmod.info 中的变量
+    inputs.property "version", project.version
+    inputs.property "mcversion", project.minecraft.version
+
+    from(sourceSets.main.resources.srcDirs) {
+        include 'mcmod.info'
+        expand 'version': project.version, 'mcversion': project.minecraft.version
+    }
+    
+    // 拷贝其他资源
+    from(sourceSets.main.resources.srcDirs) {
+        exclude 'mcmod.info'
+    }
+}
+
+// 自动部署任务
+task deploy(type: Copy) {
+    from('build/libs')
+    into('E:/游戏/[1.6.4]无尽虚空客户端/.minecraft/mods')
+    include("${archivesBaseName}-${version}.jar")
+}
+
+build.finalizedBy(deploy)

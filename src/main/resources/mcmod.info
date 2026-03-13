@@ -1,0 +1,16 @@
+[
+{
+  "modid": "itemcrush",
+  "name": "ItemCrush",
+  "description": "Crushes specific items when dropped by players to prevent item sharing and help with inventory cleanup.",
+  "version": "${version}",
+  "mcversion": "${mcversion}",
+  "url": "",
+  "updateUrl": "",
+  "authorList": ["ItemCrush Team"],
+  "credits": "Traditional Forge mod for Minecraft 1.6.4",
+  "logoFile": "",
+  "screenshots": [],
+  "dependencies": []
+}
+]
