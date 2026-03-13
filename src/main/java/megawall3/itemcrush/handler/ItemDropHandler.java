@@ -7,7 +7,9 @@ import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.Icon;
 import net.minecraft.world.World;
+import net.minecraft.client.particle.EntityFX;
 import cpw.mods.fml.common.ITickHandler;
 import cpw.mods.fml.common.TickType;
 import cpw.mods.fml.relauncher.Side;
@@ -28,10 +30,8 @@ public class ItemDropHandler implements ITickHandler {
     @SideOnly(Side.CLIENT)
     private static final Set<Integer> playedParticles = new HashSet<Integer>();
     
-    public ItemDropHandler() {
-    }
+    public ItemDropHandler() {}
     
-    // 服务端：处理丢出的物品，设置生命周期和标记
     @ForgeSubscribe
     public void onItemToss(ItemTossEvent event) {
         EntityItem entityItem = event.entityItem;
@@ -43,7 +43,7 @@ public class ItemDropHandler implements ITickHandler {
                 entityItem.lifespan = CRUSH_LIFESPAN;
                 entityItem.age = 0; 
                 
-                // 设置同步标记
+                // 同步标记到客户端
                 try {
                     byte flags = entityItem.getDataWatcher().getWatchableObjectByte(0);
                     entityItem.getDataWatcher().updateObject(0, (byte)(flags | STATUS_FLAG_BIT));
@@ -52,10 +52,8 @@ public class ItemDropHandler implements ITickHandler {
         }
     }
     
-    // ITickHandler实现
     @Override
-    public void tickStart(EnumSet<TickType> type, Object... tickData) {
-    }
+    public void tickStart(EnumSet<TickType> type, Object... tickData) {}
     
     @Override
     public void tickEnd(EnumSet<TickType> type, Object... tickData) {
@@ -74,30 +72,25 @@ public class ItemDropHandler implements ITickHandler {
         return ItemCrush.NAME;
     }
     
-    // 客户端Tick：检测可粉碎物品并在0.75秒时播放粒子
     @SideOnly(Side.CLIENT)
     private void onClientTick() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.theWorld == null || mc.thePlayer == null) {
-            return;
-        }
+        if (mc.theWorld == null || mc.thePlayer == null) return;
         
         World world = mc.theWorld;
         List entities = world.loadedEntityList;
         
+        Set<Integer> currentEntityIds = new HashSet<Integer>();
+        
         for (Object obj : entities) {
-            if (!(obj instanceof EntityItem)) {
-                continue;
-            }
+            if (!(obj instanceof EntityItem)) continue;
             
             EntityItem entityItem = (EntityItem) obj;
+            currentEntityIds.add(entityItem.entityId);
+            
             ItemStack itemStack = entityItem.getEntityItem();
+            if (itemStack == null || !ConfigHandler.shouldCrushItem(itemStack.itemID)) continue;
             
-            if (itemStack == null || !ConfigHandler.shouldCrushItem(itemStack.itemID)) {
-                continue;
-            }
-            
-            // 检查同步标记
             byte flags = 0;
             try {
                 flags = entityItem.getDataWatcher().getWatchableObjectByte(0);
@@ -112,36 +105,74 @@ public class ItemDropHandler implements ITickHandler {
             }
         }
         
-        // 动态清理机制：仅保留当前世界中还存在的实体 ID，防止 ID 复用导致触发失效
-        Set<Integer> currentEntityIds = new HashSet<Integer>();
-        for (Object obj : entities) {
-            if (obj instanceof net.minecraft.entity.Entity) {
-                currentEntityIds.add(((net.minecraft.entity.Entity)obj).entityId);
-            }
-        }
         playedParticles.retainAll(currentEntityIds);
     }
     
     @SideOnly(Side.CLIENT)
     private void spawnCrushEffect(EntityItem entityItem) {
+        Minecraft mc = Minecraft.getMinecraft();
         World world = entityItem.worldObj;
-        double x = entityItem.posX;
-        double y = entityItem.posY + 0.2;
-        double z = entityItem.posZ;
+        ItemStack stack = entityItem.getEntityItem();
+        if (stack == null) return;
         
-        // 使用世界自带的随机数生成器 (更高效且符合MC标准)
+        double x = entityItem.posX;
+        double y = entityItem.posY + 0.3;
+        double z = entityItem.posZ;
         java.util.Random rand = world.rand;
         
-        for (int i = 0; i < 25; i++) {
-            double offsetX = (rand.nextDouble() - 0.5) * 0.5;
-            double offsetY = rand.nextDouble() * 0.5;
-            double offsetZ = (rand.nextDouble() - 0.5) * 0.5;
+        Icon icon = stack.getItem().getIconIndex(stack);
+        
+        // 中心向四面八方爆发
+        for (int i = 0; i < 20; i++) {
+            double speed = 0.1D + rand.nextDouble() * 0.2D;
+            double yaw = rand.nextDouble() * Math.PI * 2.0D;
+            double pitch = (rand.nextDouble() - 0.5D) * Math.PI;
             
-            double velX = (rand.nextDouble() - 0.5) * 0.5;
-            double velY = rand.nextDouble() * 0.4;
-            double velZ = (rand.nextDouble() - 0.5) * 0.5;
+            double mx = speed * Math.cos(pitch) * Math.cos(yaw);
+            double my = speed * Math.sin(pitch) + 0.15D;
+            double mz = speed * Math.cos(pitch) * Math.sin(yaw);
             
-            world.spawnParticle("crit", x + offsetX, y + offsetY, z + offsetZ, velX, velY, velZ);
+            EntityCrushFX fx = new EntityCrushFX(world, x, y, z, mx, my, mz, icon);
+            mc.effectRenderer.addEffect(fx);
+        }
+        
+        if (ConfigHandler.playSound) {
+        world.playSound(x, y, z, "random.break", 0.5F, 1.2F + rand.nextFloat() * 0.2F, false);
+        }
+    }
+
+    @SideOnly(Side.CLIENT)
+    public static class EntityCrushFX extends EntityFX {
+        public EntityCrushFX(World world, double x, double y, double z, double mx, double my, double mz, Icon icon) {
+            super(world, x, y, z, mx, my, mz);
+            this.particleIcon = icon; 
+            this.particleScale = 0.6F + rand.nextFloat() * 0.4F;
+            this.particleMaxAge = 10 + rand.nextInt(10);
+            this.noClip = false;
+            this.motionX = mx;
+            this.motionY = my;
+            this.motionZ = mz;
+        }
+
+        @Override
+        public void onUpdate() {
+            this.prevPosX = this.posX;
+            this.prevPosY = this.posY;
+            this.prevPosZ = this.posZ;
+            if (this.particleAge++ >= this.particleMaxAge) this.setDead();
+
+            this.motionY -= 0.04D;
+            this.moveEntity(this.motionX, this.motionY, this.motionZ);
+            
+            this.motionX *= 0.95D;
+            this.motionY *= 0.95D;
+            this.motionZ *= 0.95D;
+            if (this.onGround) { this.motionX *= 0.7D; this.motionZ *= 0.7D; }
+        }
+
+        @Override
+        public int getFXLayer() {
+            return 1; // 强制 Item 层
         }
     }
 }
